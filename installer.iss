@@ -21,6 +21,9 @@ DisableProgramGroupPage=yes
 ; If the user right-clicks and runs as admin, the [Registry] section
 ; below will also fix the Win+L registry key (ACL issue on some machines).
 PrivilegesRequired=lowest
+; No dialog asking "install for all users vs just me" — that generic prompt
+; doesn't explain WHY you'd want admin. Instead we show an info page explaining it.
+InfoBeforeFile=installer_info.rtf
 OutputDir=installer-output
 OutputBaseFilename=ToddlerLock Setup v{#MyAppVersion}
 SetupIconFile=assets\toddlerlock.ico
