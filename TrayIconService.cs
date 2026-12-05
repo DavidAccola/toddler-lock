@@ -41,11 +41,20 @@ internal sealed class TrayIconService : IDisposable
             else         LockRequested?.Invoke(this, EventArgs.Empty);
         };
 
+        var startupItem = new ToolStripMenuItem("Start with Windows")
+        {
+            CheckOnClick = true,
+            Checked      = StartupManager.IsEnabled(),
+        };
+        startupItem.Click += (_, _) => StartupManager.SetEnabled(startupItem.Checked);
+
         var exitItem = new ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_lockItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(startupItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
