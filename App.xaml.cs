@@ -44,23 +44,16 @@ public partial class App : Application
         _hotkeyBlocker = new HotkeyBlocker();
         _gesture       = new UnlockGesture(() => _locked ? 3.0 : 1.0);
 
-        // SystemGuard restores any crash-leftover backup and starts watching session events
         _sysGuard.Initialize();
 
-        // Chord → gesture
         _keyHook.UnlockChordChanged += _gesture.OnChordChanged;
 
-        // Progress overlay
         _gesture.ProgressChanged  += progress =>
             Dispatcher.BeginInvoke(() => ChordProgressOverlay.Update(progress, _locked));
         _gesture.GestureCompleted += () => Dispatcher.BeginInvoke(Toggle);
 
-        // Ctrl+Alt+Delete: restore synchronously from hook thread.
-        // Do NOT use Dispatcher.BeginInvoke — the security screen may kill our
-        // message pump before it runs. Registry writes are thread-safe.
         _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
 
-        // Tray
         _tray.LockRequested   += (_, _) => Dispatcher.BeginInvoke(Lock);
         _tray.UnlockRequested += (_, _) => Dispatcher.BeginInvoke(Unlock);
         _tray.ExitRequested   += (_, _) => Dispatcher.BeginInvoke(() =>
@@ -69,8 +62,33 @@ public partial class App : Application
             Shutdown();
         });
 
-        // Hook installed once — stays for entire lifetime (chord always detectable)
         _keyHook.Install();
+
+        // Run update check then lock — matches ToddlerType's startup pattern.
+        // ShutdownMode = OnExplicitShutdown prevents auto-shutdown during the
+        // async gap before the first window (or lock) appears.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        Dispatcher.InvokeAsync(RunStartupAsync);
+    }
+
+    private async System.Threading.Tasks.Task RunStartupAsync()
+    {
+        try
+        {
+            var newVersion = await UpdateChecker.CheckWithTimeoutAsync(TimeSpan.FromSeconds(2));
+            if (newVersion != null)
+            {
+                var dlg = new UpdateDialog(newVersion);
+                dlg.ShowDialog();
+                if (dlg.ShouldUpdate)
+                {
+                    UpdateChecker.OpenReleasesPage();
+                    Shutdown();
+                    return;
+                }
+            }
+        }
+        catch { /* update check must never crash the app */ }
 
         Lock();
     }
