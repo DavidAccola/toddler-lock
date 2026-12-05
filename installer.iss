@@ -58,6 +58,11 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
+; Show the app icon in Add/Remove Programs / Installed Apps
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting('AppId')}"; \
+  ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\{#MyAppExeName}"; \
+  Flags: uninsdeletevalue
+
 ; Disable Win+L (lock workstation shortcut) while ToddlerLock is installed.
 ; Only applied when the installer is run as administrator — when run as a standard
 ; user the ACL on this key (set by some AV products) prevents writing.
