@@ -1,5 +1,5 @@
 #define MyAppName      "ToddlerLock"
-#define MyAppVersion   "1.0.1"
+#define MyAppVersion   "1.0.2"
 #define MyAppPublisher "David Accola"
 #define MyAppURL       "https://github.com/DavidAccola/toddler-lock"
 #define MyAppExeName   "ToddlerLock.exe"
@@ -27,6 +27,7 @@ InfoBeforeFile=installer_info.rtf
 OutputDir=installer-output
 OutputBaseFilename=ToddlerLock Setup v{#MyAppVersion}
 SetupIconFile=assets\toddlerlock.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 VersionInfoVersion={#MyAppVersion}
 Compression=lzma
 SolidCompression=yes
@@ -58,11 +59,6 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
-; Show the app icon in Add/Remove Programs / Installed Apps
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting('AppId')}"; \
-  ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\{#MyAppExeName}"; \
-  Flags: uninsdeletevalue
-
 ; Disable Win+L (lock workstation shortcut) while ToddlerLock is installed.
 ; Only applied when the installer is run as administrator — when run as a standard
 ; user the ACL on this key (set by some AV products) prevents writing.
