@@ -90,7 +90,7 @@ public partial class App : Application
         }
         catch { /* update check must never crash the app */ }
 
-        Lock();
+        // Start unlocked — the parent locks manually when needed
     }
 
     protected override void OnExit(ExitEventArgs e)
