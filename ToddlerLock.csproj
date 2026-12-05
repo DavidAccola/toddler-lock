@@ -7,17 +7,28 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>ToddlerLock</AssemblyName>
-    <RootNamespace>ToddlerLock</RootNamespace>
-    <Platforms>x64</Platforms>
-    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <!-- Embed manifest so the app requests no elevation (runs as standard user) -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Application icon — shown in Explorer, taskbar, Alt+Tab -->
+    <ApplicationIcon>assets\toddlerlock.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>ToddlerLock</AssemblyName>
+    <AssemblyTitle>ToddlerLock</AssemblyTitle>
+    <Product>ToddlerLock</Product>
+    <Description>Invisible keyboard/mouse locker for toddlers</Description>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- System.Speech for TTS (letter names) -->
+    <!-- System.Speech for TTS -->
     <PackageReference Include="System.Speech" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded icons — loaded at runtime via GetManifestResourceStream -->
+    <EmbeddedResource Include="assets\toddlerlock.ico"          LogicalName="ToddlerLock.app.ico" />
+    <EmbeddedResource Include="assets\toddlerlock-unlocked.ico" LogicalName="ToddlerLock.app-unlocked.ico" />
   </ItemGroup>
 
 </Project>
