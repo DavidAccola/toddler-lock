@@ -19,6 +19,17 @@ public partial class UpdateDialog : Window
             DragMove();
     }
 
+    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            ShouldUpdate = false;
+            Close();
+            e.Handled = true;
+        }
+        base.OnKeyDown(e);
+    }
+
     private void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
         ShouldUpdate = true;

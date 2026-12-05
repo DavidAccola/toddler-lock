@@ -6,7 +6,7 @@
 #define PublishDir     "bin\Release\net8.0-windows\win-x64\publish"
 
 [Setup]
-AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
+AppId={{295705BD-A726-4163-9240-01730F140F33}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName}

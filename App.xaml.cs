@@ -26,7 +26,7 @@ public partial class App : Application
     private UnlockGesture?        _gesture;
 
     private bool _locked;
-    private bool _cursorHidden;
+    private volatile bool _cursorHidden;  // volatile: read/written from both UI thread and hook thread
     private bool _shutdownCalled;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -163,13 +163,18 @@ public partial class App : Application
     /// Restores registry/hooks immediately — before the security screen can kill
     /// our dispatcher. After the user dismisses the security screen and returns,
     /// SystemGuard.OnSessionSwitch(SessionUnlock) will re-apply protections.
+    ///
+    /// ShowCursor is called directly (not via SetCursorVisible) because this runs
+    /// on the hook thread while SetCursorVisible/_cursorHidden may be accessed
+    /// concurrently on the UI thread. Calling ShowCursor(true) unconditionally here
+    /// guarantees the cursor is restored — a redundant call is harmless.
     /// </summary>
     private void OnCtrlAltDeleteDetected()
     {
         // Synchronous restore — no Dispatcher.BeginInvoke
         LowLevelKeyboardHook.IsLocked = false;
         try { _mouseHook?.Uninstall(); } catch { }
-        try { SetCursorVisible(true);  } catch { }
+        try { Win32Helpers.ShowCursor(true); _cursorHidden = false; } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
