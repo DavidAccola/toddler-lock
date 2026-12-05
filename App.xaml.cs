@@ -1,0 +1,207 @@
+using System.Windows;
+using System.Windows.Threading;
+
+using Application = System.Windows.Application;
+
+namespace ToddlerLock;
+
+/// <summary>
+/// ToddlerLock — invisible input blocker.
+///
+/// Crash/kill recovery path:
+///   1. Disk backup written before each registry change.
+///   2. CtrlAltDeleteDetected → restore synchronously from hook thread
+///      (before security screen can kill our message pump).
+///   3. SessionLock → restore (screen is now secured).
+///   4. SessionUnlock → re-apply if still locked.
+///   5. Next launch → restore from disk backup if previous run was hard-killed.
+/// </summary>
+public partial class App : Application
+{
+    private TrayIconService?      _tray;
+    private LowLevelKeyboardHook? _keyHook;
+    private LowLevelMouseHook?    _mouseHook;
+    private SystemGuard?          _sysGuard;
+    private HotkeyBlocker?        _hotkeyBlocker;
+    private UnlockGesture?        _gesture;
+
+    private bool _locked;
+    private bool _cursorHidden;
+    private bool _shutdownCalled;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        DispatcherUnhandledException             += (_, ex) => { EmergencyUnlock(); ex.Handled = false; };
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => EmergencyUnlock();
+        TaskScheduler.UnobservedTaskException      += (_, ex) => ex.SetObserved();
+
+        _tray          = new TrayIconService();
+        _keyHook       = new LowLevelKeyboardHook();
+        _mouseHook     = new LowLevelMouseHook();
+        _sysGuard      = new SystemGuard();
+        _hotkeyBlocker = new HotkeyBlocker();
+        _gesture       = new UnlockGesture(() => _locked ? 3.0 : 1.0);
+
+        // SystemGuard restores any crash-leftover backup and starts watching session events
+        _sysGuard.Initialize();
+
+        // Chord → gesture
+        _keyHook.UnlockChordChanged += _gesture.OnChordChanged;
+
+        // Progress overlay
+        _gesture.ProgressChanged  += progress =>
+            Dispatcher.BeginInvoke(() => ChordProgressOverlay.Update(progress, _locked));
+        _gesture.GestureCompleted += () => Dispatcher.BeginInvoke(Toggle);
+
+        // Ctrl+Alt+Delete: restore synchronously from hook thread.
+        // Do NOT use Dispatcher.BeginInvoke — the security screen may kill our
+        // message pump before it runs. Registry writes are thread-safe.
+        _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
+
+        // Tray
+        _tray.LockRequested   += (_, _) => Dispatcher.BeginInvoke(Lock);
+        _tray.UnlockRequested += (_, _) => Dispatcher.BeginInvoke(Unlock);
+        _tray.ExitRequested   += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_locked) Unlock();
+            Shutdown();
+        });
+
+        // Hook installed once — stays for entire lifetime (chord always detectable)
+        _keyHook.Install();
+
+        Lock();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (_locked) Unlock();
+        _keyHook?.Uninstall();
+        _tray?.Dispose();
+        _hotkeyBlocker?.Dispose();
+        _sysGuard?.Dispose();
+        base.OnExit(e);
+    }
+
+    // ── Lock / Unlock / Toggle ────────────────────────────────────────────────
+
+    private void Toggle()
+    {
+        if (_locked) Unlock();
+        else         Lock();
+    }
+
+    private void Lock()
+    {
+        if (_locked) return;
+        _locked = true;
+
+        LowLevelKeyboardHook.IsLocked = true;
+
+        _sysGuard!.Apply();
+        _hotkeyBlocker!.Register();
+
+        Win32Helpers.SetThreadExecutionState(
+            Win32Helpers.ExecutionState.ES_CONTINUOUS |
+            Win32Helpers.ExecutionState.ES_DISPLAY_REQUIRED |
+            Win32Helpers.ExecutionState.ES_SYSTEM_REQUIRED);
+
+        Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
+
+        SetCursorVisible(false);
+        _mouseHook!.Install();
+
+        _tray!.SetLocked(true);
+        ToastNotification.Show("🔒 Keyboard locked");
+    }
+
+    private void Unlock()
+    {
+        if (!_locked) return;
+        _locked = false;
+
+        LowLevelKeyboardHook.IsLocked = false;
+
+        _mouseHook!.Uninstall();
+        SetCursorVisible(true);
+
+        _hotkeyBlocker!.Unregister();
+
+        Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS);
+        Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK);
+
+        _sysGuard!.Restore();
+
+        _tray!.SetLocked(false);
+        ToastNotification.Show("🔓 Keyboard unlocked");
+    }
+
+    // ── Ctrl+Alt+Delete handling ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Called synchronously from the hook thread when Ctrl+Alt+Delete is detected.
+    /// Restores registry/hooks immediately — before the security screen can kill
+    /// our dispatcher. After the user dismisses the security screen and returns,
+    /// SystemGuard.OnSessionSwitch(SessionUnlock) will re-apply protections.
+    /// </summary>
+    private void OnCtrlAltDeleteDetected()
+    {
+        // Synchronous restore — no Dispatcher.BeginInvoke
+        LowLevelKeyboardHook.IsLocked = false;
+        try { _mouseHook?.Uninstall(); } catch { }
+        try { SetCursorVisible(true);  } catch { }
+        try { _hotkeyBlocker?.Unregister(); } catch { }
+        try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
+        try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
+        try { _sysGuard?.Restore(); } catch { }
+
+        // When user returns (SessionUnlock), SystemGuard re-applies and Lock() is called
+        // via the dispatcher (which will be running again after the secure desktop exits)
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_locked) return;
+            // Re-lock — user came back from security screen without shutting us down
+            LowLevelKeyboardHook.IsLocked = true;
+            _sysGuard?.Apply();
+            _hotkeyBlocker?.Register();
+            Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
+            SetCursorVisible(false);
+            _mouseHook?.Install();
+        });
+    }
+
+    // ── Cursor ────────────────────────────────────────────────────────────────
+
+    private void SetCursorVisible(bool visible)
+    {
+        if (visible && _cursorHidden)
+        {
+            Win32Helpers.ShowCursor(true);
+            _cursorHidden = false;
+        }
+        else if (!visible && !_cursorHidden)
+        {
+            Win32Helpers.ShowCursor(false);
+            _cursorHidden = true;
+        }
+    }
+
+    // ── Emergency cleanup (crash path) ───────────────────────────────────────
+
+    private void EmergencyUnlock()
+    {
+        if (_shutdownCalled) return;
+        _shutdownCalled = true;
+
+        try { LowLevelKeyboardHook.IsLocked = false; } catch { }
+        try { _keyHook?.Uninstall();         } catch { }
+        try { _mouseHook?.Uninstall();       } catch { }
+        try { _hotkeyBlocker?.Unregister();  } catch { }
+        try { Win32Helpers.ShowCursor(true); } catch { }
+        try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
+        try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
+        try { _sysGuard?.Restore(); } catch { }
+    }
+}
