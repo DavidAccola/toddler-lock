@@ -39,7 +39,8 @@ MinVersion=10.0
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+Name: "desktopicon"; Description: "Create a desktop shortcut";    GroupDescription: "Additional shortcuts:"
+Name: "startup";     Description: "Start ToddlerLock automatically when Windows starts"; GroupDescription: "Startup:"
 
 [Files]
 Source: "{#PublishDir}\{#MyAppExeName}";          DestDir: "{app}"; Flags: ignoreversion
@@ -61,6 +62,11 @@ Name: "{autodesktop}\{#MyAppName}";  Filename: "{app}\{#MyAppExeName}"; Tasks: d
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Policies\System"; \
   ValueType: dword; ValueName: "DisableLockWorkstation"; ValueData: 1; \
   Flags: uninsdeletevalue; Check: IsAdminInstallMode
+
+; Start with Windows (optional — only if user chose the startup task)
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
+  ValueType: string; ValueName: "ToddlerLock"; ValueData: """{app}\{#MyAppExeName}"""; \
+  Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; \
