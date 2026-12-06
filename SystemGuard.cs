@@ -71,7 +71,6 @@ internal sealed class SystemGuard : IDisposable
         _applied = true;
 
         SetHkcu(KeyPoliciesSystem,  "DisableLockWorkstation",           1);
-        SetHkcu(KeyPoliciesSystem,  "DisableTaskMgr",                   1); // block Task Manager after Ctrl+Alt+Del
         SetHkcu(KeyStickyKeys,      "Flags",                            "506");
         SetHkcu(KeyToggleKeys,      "Flags",                            "58");
         SetHkcu(KeyKeyboardResponse,"Flags",                            "122");
