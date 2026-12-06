@@ -10,11 +10,15 @@ namespace ToddlerLock;
 ///
 /// Crash/kill recovery path:
 ///   1. Disk backup written before each registry change.
-///   2. CtrlAltDeleteDetected → restore synchronously from hook thread
-///      (before security screen can kill our message pump).
+///   2. CtrlAltDeleteDetected → restore synchronously from hook thread.
 ///   3. SessionLock → restore (screen is now secured).
 ///   4. SessionUnlock → re-apply if still locked.
 ///   5. Next launch → restore from disk backup if previous run was hard-killed.
+///
+/// Cursor hiding uses SetSystemCursor (not ShowCursor). ShowCursor is ineffective
+/// when we have no window — the foreground app resets the cursor image on every
+/// mouse move. SetSystemCursor replaces the bitmap system-wide; SPI_SETCURSORS
+/// restores it and is always safe even after a hard kill.
 /// </summary>
 public partial class App : Application
 {
@@ -24,9 +28,9 @@ public partial class App : Application
     private SystemGuard?          _sysGuard;
     private HotkeyBlocker?        _hotkeyBlocker;
     private UnlockGesture?        _gesture;
+    private readonly CursorHider  _cursor = new();
 
     private bool _locked;
-    private volatile bool _cursorHidden;  // volatile: read/written from both UI thread and hook thread
     private bool _shutdownCalled;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -46,13 +50,12 @@ public partial class App : Application
 
         _sysGuard.Initialize();
 
-        _keyHook.UnlockChordChanged += _gesture.OnChordChanged;
+        _keyHook.UnlockChordChanged    += _gesture.OnChordChanged;
+        _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
 
         _gesture.ProgressChanged  += progress =>
             Dispatcher.BeginInvoke(() => ChordProgressOverlay.Update(progress, _locked));
         _gesture.GestureCompleted += () => Dispatcher.BeginInvoke(Toggle);
-
-        _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
 
         _tray.LockRequested   += (_, _) => Dispatcher.BeginInvoke(Lock);
         _tray.UnlockRequested += (_, _) => Dispatcher.BeginInvoke(Unlock);
@@ -64,9 +67,6 @@ public partial class App : Application
 
         _keyHook.Install();
 
-        // Run update check then lock — matches ToddlerType's startup pattern.
-        // ShutdownMode = OnExplicitShutdown prevents auto-shutdown during the
-        // async gap before the first window (or lock) appears.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Dispatcher.InvokeAsync(RunStartupAsync);
     }
@@ -88,9 +88,9 @@ public partial class App : Application
                 }
             }
         }
-        catch { /* update check must never crash the app */ }
+        catch { }
 
-        // Start unlocked — the parent locks manually when needed
+        // Start unlocked — parent locks manually when needed
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -99,6 +99,7 @@ public partial class App : Application
         _keyHook?.Uninstall();
         _tray?.Dispose();
         _hotkeyBlocker?.Dispose();
+        _cursor.Dispose();
         _sysGuard?.Dispose();
         base.OnExit(e);
     }
@@ -128,7 +129,7 @@ public partial class App : Application
 
         Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
 
-        SetCursorVisible(false);
+        _cursor.Hide();
         _mouseHook!.Install();
 
         _tray!.SetLocked(true);
@@ -143,7 +144,7 @@ public partial class App : Application
         LowLevelKeyboardHook.IsLocked = false;
 
         _mouseHook!.Uninstall();
-        SetCursorVisible(true);
+        _cursor.Show();
 
         _hotkeyBlocker!.Unregister();
 
@@ -159,64 +160,31 @@ public partial class App : Application
     // ── Ctrl+Alt+Delete handling ──────────────────────────────────────────────
 
     /// <summary>
-    /// Called synchronously from the hook thread when Ctrl+Alt+Delete is detected.
-    /// Restores registry/hooks immediately — before the security screen can kill
-    /// our dispatcher. After the user dismisses the security screen and returns,
-    /// SystemGuard.OnSessionSwitch(SessionUnlock) will re-apply protections.
-    ///
-    /// ShowCursor is called directly (not via SetCursorVisible) because this runs
-    /// on the hook thread while SetCursorVisible/_cursorHidden may be accessed
-    /// concurrently on the UI thread. Calling ShowCursor(true) unconditionally here
-    /// guarantees the cursor is restored — a redundant call is harmless.
+    /// Called synchronously from the hook thread — do NOT use Dispatcher.BeginInvoke
+    /// for the restore path. The security screen may kill our message pump before it runs.
+    /// CursorHider.Show() calls SystemParametersInfo(SPI_SETCURSORS) which is thread-safe.
     /// </summary>
     private void OnCtrlAltDeleteDetected()
     {
-        // Synchronous restore — no Dispatcher.BeginInvoke
         LowLevelKeyboardHook.IsLocked = false;
-        try { _mouseHook?.Uninstall(); } catch { }
-        try { int c; do { c = Win32Helpers.ShowCursor(true); } while (c < 0); _cursorHidden = false; } catch { }
+        try { _mouseHook?.Uninstall();      } catch { }
+        try { _cursor.Show();               } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
-        try { _sysGuard?.Restore(); } catch { }
+        try { _sysGuard?.Restore();         } catch { }
 
-        // When user returns (SessionUnlock), SystemGuard re-applies and Lock() is called
-        // via the dispatcher (which will be running again after the secure desktop exits)
+        // Re-lock after user returns from secure desktop
         Dispatcher.BeginInvoke(() =>
         {
             if (!_locked) return;
-            // Re-lock — user came back from security screen without shutting us down
             LowLevelKeyboardHook.IsLocked = true;
             _sysGuard?.Apply();
             _hotkeyBlocker?.Register();
             Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
-            SetCursorVisible(false);
+            _cursor.Hide();
             _mouseHook?.Install();
         });
-    }
-
-    // ── Cursor ────────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Hides or shows the cursor by driving Win32's internal display counter
-    /// past the threshold. The counter starts at 1 on systems with a mouse
-    /// (not 0), so a single ShowCursor(false) only reaches 0 — still visible.
-    /// We loop until the counter goes negative (hide) or non-negative (show).
-    /// </summary>
-    private void SetCursorVisible(bool visible)
-    {
-        if (visible && _cursorHidden)
-        {
-            int count;
-            do { count = Win32Helpers.ShowCursor(true); } while (count < 0);
-            _cursorHidden = false;
-        }
-        else if (!visible && !_cursorHidden)
-        {
-            int count;
-            do { count = Win32Helpers.ShowCursor(false); } while (count >= 0);
-            _cursorHidden = true;
-        }
     }
 
     // ── Emergency cleanup (crash path) ───────────────────────────────────────
@@ -230,9 +198,9 @@ public partial class App : Application
         try { _keyHook?.Uninstall();         } catch { }
         try { _mouseHook?.Uninstall();       } catch { }
         try { _hotkeyBlocker?.Unregister();  } catch { }
-        try { int c; do { c = Win32Helpers.ShowCursor(true); } while (c < 0); } catch { }
+        try { _cursor.Show();                } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
-        try { _sysGuard?.Restore(); } catch { }
+        try { _sysGuard?.Restore();          } catch { }
     }
 }
