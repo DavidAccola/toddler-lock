@@ -26,7 +26,6 @@ public partial class PreferencesWindow : Window
 
     // Hotkey recording state
     private bool _isRecording;
-    private DispatcherTimer? _debounceTimer;
 
     // ── Singleton ─────────────────────────────────────────────────────────────
 
@@ -40,6 +39,23 @@ public partial class PreferencesWindow : Window
         _instance = new PreferencesWindow(settings);
         _instance.Closed += (_, _) => _instance = null;
         _instance.Show();
+    }
+
+    /// <summary>
+    /// Shows the singleton and returns it (null if already open — just activated).
+    /// Caller can subscribe to Closed to know when it's dismissed.
+    /// </summary>
+    public static PreferencesWindow? ShowSingletonAndReturn(AppSettings settings)
+    {
+        if (_instance is { IsLoaded: true })
+        {
+            _instance.Activate();
+            return null;
+        }
+        _instance = new PreferencesWindow(settings);
+        _instance.Closed += (_, _) => _instance = null;
+        _instance.Show();
+        return _instance;
     }
 
     // ── Constructor ───────────────────────────────────────────────────────────
@@ -66,8 +82,8 @@ public partial class PreferencesWindow : Window
         UnlockSlider.Value = _settings.UnlockHoldSeconds;
         UpdateDurationLabels();
 
-        // Startup
-        StartupToggle.IsChecked = _settings.StartWithWindows;
+        // Startup — read from registry (actual state), not JSON (may be stale)
+        StartupToggle.IsChecked = StartupManager.IsEnabled();
     }
 
     // ── Drag to move ──────────────────────────────────────────────────────────
@@ -121,42 +137,28 @@ public partial class PreferencesWindow : Window
             return;
         }
 
-        // If a pure modifier was pressed, start the debounce timer
+        // If a pure modifier was pressed, just show partial display — don't commit.
+        // ToddlerLock requires a non-modifier trigger key; modifier-only chords
+        // would set vk=0 which never fires from the hook.
         bool isModifier = key is Key.LeftCtrl or Key.RightCtrl
             or Key.LeftAlt or Key.RightAlt
             or Key.LeftShift or Key.RightShift;
 
         if (isModifier)
         {
-            HotkeyDisplay.Text = "…";
-            StartDebounceTimer(0); // modifier-only: vk=0 means just modifiers, no key
+            HotkeyDisplay.Text = "…press a non-modifier key";
             return;
         }
 
         // Non-modifier key pressed — record immediately
-        _debounceTimer?.Stop();
-        _debounceTimer = null;
-
         int vk = KeyInterop.VirtualKeyFromKey(key);
         CommitHotkey(vk);
     }
 
-    private void StartDebounceTimer(int vk)
-    {
-        _debounceTimer?.Stop();
-        _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-        _debounceTimer.Tick += (_, _) =>
-        {
-            _debounceTimer?.Stop();
-            _debounceTimer = null;
-            if (!_isRecording) return;
-            CommitHotkey(vk);
-        };
-        _debounceTimer.Start();
-    }
-
     private void CommitHotkey(int vk)
     {
+        // vk=0 means no trigger key — ignore rather than silently breaking unlock
+        if (vk == 0) { StopRecording(); UpdateHotkeyDisplay(); return; }
         StopRecording();
         _settings.ChordKey = vk;
         _settings.Save();
@@ -166,8 +168,6 @@ public partial class PreferencesWindow : Window
     private void StopRecording()
     {
         _isRecording = false;
-        _debounceTimer?.Stop();
-        _debounceTimer = null;
         PreviewKeyDown -= HotkeyRecorder_PreviewKeyDown;
         HotkeyRecorderBorder.BorderBrush = (Brush)FindResource("CardBorder");
         HotkeyHint.Text = "";
@@ -210,9 +210,8 @@ public partial class PreferencesWindow : Window
 
     private void StartupToggle_Changed(object sender, RoutedEventArgs e)
     {
-        bool enabled = StartupToggle.IsChecked == true;
-        _settings.StartWithWindows = enabled;
-        _settings.Save();
-        StartupManager.SetEnabled(enabled);
+        // Write directly to registry — that's the source of truth for startup state.
+        // AppSettings.StartWithWindows is not used for this; the registry is always read back.
+        StartupManager.SetEnabled(StartupToggle.IsChecked == true);
     }
 }

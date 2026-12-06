@@ -15,12 +15,10 @@
         <SolidColorBrush x:Key="CardBg"        Color="#2D2D2D"/>
         <SolidColorBrush x:Key="CardBorder"    Color="#3E3E3E"/>
         <SolidColorBrush x:Key="Accent"        Color="#2E6EB5"/>
-        <SolidColorBrush x:Key="AccentHover"   Color="#3A82CC"/>
         <SolidColorBrush x:Key="TextPrimary"   Color="#E0E0E0"/>
         <SolidColorBrush x:Key="TextSecondary" Color="#A8A8A8"/>
         <SolidColorBrush x:Key="ControlBg"     Color="#383838"/>
         <SolidColorBrush x:Key="ControlHover"  Color="#434343"/>
-        <SolidColorBrush x:Key="RowHover"      Color="#323232"/>
 
         <Style x:Key="SectionHeader" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>

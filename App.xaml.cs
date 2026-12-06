@@ -76,30 +76,29 @@ public partial class App : Application
 
     private void OpenPreferences()
     {
-        // Re-load settings in case they changed on disk, then show window
         _settings = AppSettings.Load();
         ApplySettingsToHook();
-        PreferencesWindow.ShowSingleton(_settings);
 
-        // When the window closes, re-apply any changes made
-        // (settings are saved immediately on each change, so just re-read hook config)
-        // We use a timer to poll — the window fires no close event we can hook easily from here
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-        timer.Tick += (_, _) =>
+        // ShowSingletonAndReturn returns null if the window was already open (just activated).
+        // Subscribe to Closed so settings are re-applied once when the window is dismissed.
+        // This replaces the previous polling-timer approach which leaked UnlockGesture instances.
+        var window = PreferencesWindow.ShowSingletonAndReturn(_settings);
+        if (window != null)
         {
-            // Re-apply settings to hook continuously while prefs is open
-            ApplySettingsToHook();
-            if (_gesture != null)
+            window.Closed += (_, _) =>
+            {
+                _settings = AppSettings.Load();
+                ApplySettingsToHook();
+                // Rebuild gesture with updated durations, re-wire events
+                if (_keyHook != null) _keyHook.UnlockChordChanged -= _gesture!.OnChordChanged;
                 _gesture = new UnlockGesture(() => _locked ? _settings.UnlockHoldSeconds
                                                            : _settings.LockHoldSeconds);
-        };
-        timer.Start();
-        // Stop polling 2 seconds after preferences closes (simple cleanup)
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
-        {
-            await System.Threading.Tasks.Task.Delay(30_000); // max 30s
-            timer.Stop();
-        });
+                _gesture.ProgressChanged  += progress =>
+                    Dispatcher.BeginInvoke(() => ChordProgressOverlay.Update(progress, _locked));
+                _gesture.GestureCompleted += () => Dispatcher.BeginInvoke(Toggle);
+                if (_keyHook != null) _keyHook.UnlockChordChanged += _gesture.OnChordChanged;
+            };
+        }
     }
 
     private async System.Threading.Tasks.Task RunStartupAsync()
@@ -121,7 +120,7 @@ public partial class App : Application
         }
         catch { }
 
-        ToastNotification.Show("🔓 ToddlerLock ready — hold Ctrl+Shift+Alt+O to lock", holdMs: 4000);
+        ToastNotification.Show($"🔓 ToddlerLock ready — hold {_settings.ChordDisplayString()} to lock", holdMs: 4000);
     }
 
     protected override void OnExit(ExitEventArgs e)
