@@ -10,7 +10,7 @@ ToddlerLock sits quietly in the system tray. When locked:
 
 - All keyboard input is swallowed silently
 - All mouse clicks and scroll wheel are swallowed
-- The mouse cursor is hidden
+- The mouse cursor is hidden and frozen (cannot move)
 - Win+L, Win+D, Win+Tab, and other system shortcuts are blocked
 - Sticky Keys / Filter Keys / Toggle Keys accessibility prompts are suppressed
 - The screen does **not** change — your movie keeps playing
@@ -21,7 +21,7 @@ ToddlerLock sits quietly in the system tray. When locked:
 
 **Lock:** Hold `Ctrl + Shift + Alt + O` for **1 second**, or double-click the tray icon, or right-click → Lock now.
 
-**Unlock:** Hold `Ctrl + Shift + Alt + O` for **3 seconds** (longer hold prevents accidental unlock). A gold arc fills in the bottom-right corner as you hold.
+**Unlock:** Hold `Ctrl + Shift + Alt + O` for **2 seconds** (longer hold prevents accidental unlock). A gold arc fills in the bottom-right corner as you hold.
 
 A toast notification confirms lock and unlock.
 
