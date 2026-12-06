@@ -174,7 +174,7 @@ public partial class App : Application
         // Synchronous restore — no Dispatcher.BeginInvoke
         LowLevelKeyboardHook.IsLocked = false;
         try { _mouseHook?.Uninstall(); } catch { }
-        try { Win32Helpers.ShowCursor(true); _cursorHidden = false; } catch { }
+        try { int c; do { c = Win32Helpers.ShowCursor(true); } while (c < 0); _cursorHidden = false; } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
@@ -197,16 +197,24 @@ public partial class App : Application
 
     // ── Cursor ────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Hides or shows the cursor by driving Win32's internal display counter
+    /// past the threshold. The counter starts at 1 on systems with a mouse
+    /// (not 0), so a single ShowCursor(false) only reaches 0 — still visible.
+    /// We loop until the counter goes negative (hide) or non-negative (show).
+    /// </summary>
     private void SetCursorVisible(bool visible)
     {
         if (visible && _cursorHidden)
         {
-            Win32Helpers.ShowCursor(true);
+            int count;
+            do { count = Win32Helpers.ShowCursor(true); } while (count < 0);
             _cursorHidden = false;
         }
         else if (!visible && !_cursorHidden)
         {
-            Win32Helpers.ShowCursor(false);
+            int count;
+            do { count = Win32Helpers.ShowCursor(false); } while (count >= 0);
             _cursorHidden = true;
         }
     }
@@ -222,7 +230,7 @@ public partial class App : Application
         try { _keyHook?.Uninstall();         } catch { }
         try { _mouseHook?.Uninstall();       } catch { }
         try { _hotkeyBlocker?.Unregister();  } catch { }
-        try { Win32Helpers.ShowCursor(true); } catch { }
+        try { int c; do { c = Win32Helpers.ShowCursor(true); } while (c < 0); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { _sysGuard?.Restore(); } catch { }
