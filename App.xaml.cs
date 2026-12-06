@@ -31,7 +31,7 @@ public partial class App : Application
         _mouseHook     = new LowLevelMouseHook();
         _sysGuard      = new SystemGuard();
         _hotkeyBlocker = new HotkeyBlocker();
-        _gesture       = new UnlockGesture(() => _locked ? 3.0 : 1.0);
+        _gesture       = new UnlockGesture(() => _locked ? 2.0 : 1.0);
 
         _sysGuard.Initialize();
 
