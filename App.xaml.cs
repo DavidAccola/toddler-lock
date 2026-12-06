@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Threading;
 
 using Application = System.Windows.Application;
@@ -6,19 +6,19 @@ using Application = System.Windows.Application;
 namespace ToddlerLock;
 
 /// <summary>
-/// ToddlerLock — invisible input blocker.
+/// ToddlerLock ΓÇö invisible input blocker.
 ///
 /// Mouse movement is suppressed in WH_MOUSE_LL by eating WM_MOUSEMOVE.
-/// This is the only reliable approach — ClipCursor can be overridden by
+/// This is the only reliable approach ΓÇö ClipCursor can be overridden by
 /// other processes (shell, WPF, accessibility tools). The low-level hook
 /// intercepts before Windows processes the event, so the cursor cannot move.
 ///
 /// Crash/kill recovery path:
 ///   1. Disk backup written before each registry change.
-///   2. CtrlAltDeleteDetected → restore synchronously from hook thread.
-///   3. SessionLock → restore (screen is now secured).
-///   4. SessionUnlock → re-apply if still locked.
-///   5. Next launch → restore from disk backup if previous run was hard-killed.
+///   2. CtrlAltDeleteDetected ΓåÆ restore synchronously from hook thread.
+///   3. SessionLock ΓåÆ restore (screen is now secured).
+///   4. SessionUnlock ΓåÆ re-apply if still locked.
+///   5. Next launch ΓåÆ restore from disk backup if previous run was hard-killed.
 /// </summary>
 public partial class App : Application
 {
@@ -89,8 +89,7 @@ public partial class App : Application
         }
         catch { }
 
-        // Start unlocked — parent locks manually when needed
-        ToastNotification.Show("🔓 ToddlerLock ready — hold Ctrl+Shift+Alt+O to lock", holdMs: 4000);
+        // Start unlocked ΓÇö parent locks manually when needed
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -103,7 +102,7 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    // ── Lock / Unlock / Toggle ────────────────────────────────────────────────
+    // ΓöÇΓöÇ Lock / Unlock / Toggle ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
     private void Toggle()
     {
@@ -128,11 +127,11 @@ public partial class App : Application
 
         Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
 
-        // Mouse hook swallows WM_MOUSEMOVE + all buttons — cursor cannot move or click
+        // Mouse hook swallows WM_MOUSEMOVE + all buttons ΓÇö cursor cannot move or click
         _mouseHook!.Install();
 
         _tray!.SetLocked(true);
-        ToastNotification.Show("🔒 Keyboard locked");
+        ToastNotification.Show("≡ƒöÆ Keyboard locked");
     }
 
     private void Unlock()
@@ -152,13 +151,13 @@ public partial class App : Application
         _sysGuard!.Restore();
 
         _tray!.SetLocked(false);
-        ToastNotification.Show("🔓 Keyboard unlocked");
+        ToastNotification.Show("≡ƒöô Keyboard unlocked");
     }
 
-    // ── Ctrl+Alt+Delete handling ──────────────────────────────────────────────
+    // ΓöÇΓöÇ Ctrl+Alt+Delete handling ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
     /// <summary>
-    /// Called synchronously from the hook thread — do NOT use Dispatcher.BeginInvoke
+    /// Called synchronously from the hook thread ΓÇö do NOT use Dispatcher.BeginInvoke
     /// for the restore path. The security screen may kill our message pump before it runs.
     /// </summary>
     private void OnCtrlAltDeleteDetected()
@@ -182,7 +181,7 @@ public partial class App : Application
         });
     }
 
-    // ── Emergency cleanup (crash path) ───────────────────────────────────────
+    // ΓöÇΓöÇ Emergency cleanup (crash path) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
     private void EmergencyUnlock()
     {

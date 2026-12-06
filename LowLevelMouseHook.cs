@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace ToddlerLock;
 
@@ -6,27 +6,34 @@ namespace ToddlerLock;
 /// WH_MOUSE_LL hook that swallows all mouse input while locked.
 ///
 /// Movement suppression: WM_MOUSEMOVE is eaten in the hook callback. This is
-/// the only reliable approach — ClipCursor can be overridden by other processes.
-/// The low-level hook intercepts before Windows processes the event.
+/// the only reliable way to prevent cursor movement ΓÇö ClipCursor can be
+/// overridden by other processes (shell, WPF, accessibility tools). Eating
+/// WM_MOUSEMOVE in the low-level hook intercepts the event before Windows
+/// processes it, so the cursor physically cannot move.
 ///
-/// Watchdog: Windows silently removes WH_MOUSE_LL hooks that exceed the
-/// LowLevelHooksTimeout (~300ms). The watchdog reinstalls every 5 seconds.
+/// All buttons and scroll wheel are also suppressed so the toddler cannot
+/// click pause, seek, or interact with anything on screen.
 /// </summary>
 internal sealed class LowLevelMouseHook : IDisposable
 {
     private static readonly Win32Helpers.HookProc _proc = HookCallback;
     private static nint _hookHandle = nint.Zero;
-    private System.Windows.Threading.DispatcherTimer? _watchdog;
+
+    private const nint WM_MOUSEMOVE   = 0x0200;
+    private const nint WM_LBUTTONDOWN = 0x0201;
+    private const nint WM_LBUTTONUP   = 0x0202;
+    private const nint WM_RBUTTONDOWN = 0x0204;
+    private const nint WM_RBUTTONUP   = 0x0205;
+    private const nint WM_MBUTTONDOWN = 0x0207;
+    private const nint WM_MBUTTONUP   = 0x0208;
+    private const nint WM_MOUSEWHEEL  = 0x020A;
+    private const nint WM_XBUTTONDOWN = 0x020B;
+    private const nint WM_XBUTTONUP   = 0x020C;
+    private const nint WM_MOUSEHWHEEL = 0x020E; // horizontal scroll
 
     public void Install()
     {
         if (_hookHandle != nint.Zero) return;
-        InstallInternal();
-        StartWatchdog();
-    }
-
-    private static void InstallInternal()
-    {
         using var curProcess = Process.GetCurrentProcess();
         using var curModule  = curProcess.MainModule!;
         _hookHandle = Win32Helpers.SetWindowsHookEx(
@@ -36,27 +43,8 @@ internal sealed class LowLevelMouseHook : IDisposable
             0);
     }
 
-    private void StartWatchdog()
-    {
-        _watchdog = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(5)
-        };
-        _watchdog.Tick += (_, _) =>
-        {
-            // Reinstall in case Windows silently removed the hook due to timeout
-            if (_hookHandle != nint.Zero)
-                Win32Helpers.UnhookWindowsHookEx(_hookHandle);
-            _hookHandle = nint.Zero;
-            InstallInternal();
-        };
-        _watchdog.Start();
-    }
-
     public void Uninstall()
     {
-        _watchdog?.Stop();
-        _watchdog = null;
         if (_hookHandle == nint.Zero) return;
         Win32Helpers.UnhookWindowsHookEx(_hookHandle);
         _hookHandle = nint.Zero;
@@ -69,7 +57,7 @@ internal sealed class LowLevelMouseHook : IDisposable
         if (nCode < 0)
             return Win32Helpers.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
 
-        // Swallow everything — movement, clicks, scroll
+        // Swallow all mouse input ΓÇö movement, clicks, and scroll
         return 1;
     }
 }
