@@ -1,25 +1,10 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Threading;
 
 using Application = System.Windows.Application;
 
 namespace ToddlerLock;
 
-/// <summary>
-/// ToddlerLock ΓÇö invisible input blocker.
-///
-/// Mouse movement is suppressed in WH_MOUSE_LL by eating WM_MOUSEMOVE.
-/// This is the only reliable approach ΓÇö ClipCursor can be overridden by
-/// other processes (shell, WPF, accessibility tools). The low-level hook
-/// intercepts before Windows processes the event, so the cursor cannot move.
-///
-/// Crash/kill recovery path:
-///   1. Disk backup written before each registry change.
-///   2. CtrlAltDeleteDetected ΓåÆ restore synchronously from hook thread.
-///   3. SessionLock ΓåÆ restore (screen is now secured).
-///   4. SessionUnlock ΓåÆ re-apply if still locked.
-///   5. Next launch ΓåÆ restore from disk backup if previous run was hard-killed.
-/// </summary>
 public partial class App : Application
 {
     private TrayIconService?      _tray;
@@ -28,6 +13,7 @@ public partial class App : Application
     private SystemGuard?          _sysGuard;
     private HotkeyBlocker?        _hotkeyBlocker;
     private UnlockGesture?        _gesture;
+    private readonly CursorHider  _cursor = new();
 
     private bool _locked;
     private bool _shutdownCalled;
@@ -89,7 +75,8 @@ public partial class App : Application
         }
         catch { }
 
-        // Start unlocked ΓÇö parent locks manually when needed
+        // Start unlocked — parent locks manually when needed
+        ToastNotification.Show("🔓 ToddlerLock ready — hold Ctrl+Shift+Alt+O to lock", holdMs: 4000);
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -98,11 +85,12 @@ public partial class App : Application
         _keyHook?.Uninstall();
         _tray?.Dispose();
         _hotkeyBlocker?.Dispose();
+        _cursor.Dispose();
         _sysGuard?.Dispose();
         base.OnExit(e);
     }
 
-    // ΓöÇΓöÇ Lock / Unlock / Toggle ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    // ── Lock / Unlock / Toggle ────────────────────────────────────────────────
 
     private void Toggle()
     {
@@ -127,11 +115,11 @@ public partial class App : Application
 
         Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
 
-        // Mouse hook swallows WM_MOUSEMOVE + all buttons ΓÇö cursor cannot move or click
         _mouseHook!.Install();
+        _cursor.Hide();
 
         _tray!.SetLocked(true);
-        ToastNotification.Show("≡ƒöÆ Keyboard locked");
+        ToastNotification.Show("🔒 Keyboard locked");
     }
 
     private void Unlock()
@@ -142,6 +130,7 @@ public partial class App : Application
         LowLevelKeyboardHook.IsLocked = false;
 
         _mouseHook!.Uninstall();
+        _cursor.Show();
 
         _hotkeyBlocker!.Unregister();
 
@@ -151,25 +140,21 @@ public partial class App : Application
         _sysGuard!.Restore();
 
         _tray!.SetLocked(false);
-        ToastNotification.Show("≡ƒöô Keyboard unlocked");
+        ToastNotification.Show("🔓 Keyboard unlocked");
     }
 
-    // ΓöÇΓöÇ Ctrl+Alt+Delete handling ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    // ── Ctrl+Alt+Delete handling ──────────────────────────────────────────────
 
-    /// <summary>
-    /// Called synchronously from the hook thread ΓÇö do NOT use Dispatcher.BeginInvoke
-    /// for the restore path. The security screen may kill our message pump before it runs.
-    /// </summary>
     private void OnCtrlAltDeleteDetected()
     {
         LowLevelKeyboardHook.IsLocked = false;
         try { _mouseHook?.Uninstall();      } catch { }
+        try { _cursor.Show();               } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { _sysGuard?.Restore();         } catch { }
 
-        // Re-lock after user returns from secure desktop
         Dispatcher.BeginInvoke(() =>
         {
             if (!_locked) return;
@@ -178,10 +163,11 @@ public partial class App : Application
             _hotkeyBlocker?.Register();
             Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
             _mouseHook?.Install();
+            _cursor.Hide();
         });
     }
 
-    // ΓöÇΓöÇ Emergency cleanup (crash path) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+    // ── Emergency cleanup ─────────────────────────────────────────────────────
 
     private void EmergencyUnlock()
     {
@@ -192,6 +178,7 @@ public partial class App : Application
         try { _keyHook?.Uninstall();         } catch { }
         try { _mouseHook?.Uninstall();       } catch { }
         try { _hotkeyBlocker?.Unregister();  } catch { }
+        try { _cursor.Show();                } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { _sysGuard?.Restore();          } catch { }
