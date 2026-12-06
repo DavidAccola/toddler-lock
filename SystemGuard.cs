@@ -42,6 +42,8 @@ internal sealed class SystemGuard : IDisposable
         @"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad";
     private const string KeyNotifications =
         @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+    private const string KeyGameConfigStore =
+        @"System\GameConfigStore";
 
     // ── State ─────────────────────────────────────────────────────────────────
 
@@ -69,11 +71,13 @@ internal sealed class SystemGuard : IDisposable
         _applied = true;
 
         SetHkcu(KeyPoliciesSystem,  "DisableLockWorkstation",           1);
+        SetHkcu(KeyPoliciesSystem,  "DisableTaskMgr",                   1); // block Task Manager after Ctrl+Alt+Del
         SetHkcu(KeyStickyKeys,      "Flags",                            "506");
         SetHkcu(KeyToggleKeys,      "Flags",                            "58");
         SetHkcu(KeyKeyboardResponse,"Flags",                            "122");
         SetHkcu(KeyPrecisionTouchpad,"TouchGestureSetting",             0);
         SetHkcu(KeyNotifications,   "NOC_GLOBAL_SETTING_TOASTS_ENABLED",0);
+        SetHkcu(KeyGameConfigStore, "GameDVR_Enabled",                  0); // prevent Win+G Game Bar overlay
     }
 
     /// <summary>
