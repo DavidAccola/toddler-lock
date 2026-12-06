@@ -90,6 +90,7 @@ public partial class App : Application
         catch { }
 
         // Start unlocked — parent locks manually when needed
+        ToastNotification.Show("🔓 ToddlerLock ready — hold Ctrl+Shift+Alt+O to lock", holdMs: 4000);
     }
 
     protected override void OnExit(ExitEventArgs e)
