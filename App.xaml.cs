@@ -166,6 +166,10 @@ public partial class App : Application
             LowLevelKeyboardHook.IsLocked = true;
             _sysGuard?.Apply();
             _hotkeyBlocker?.Register();
+            Win32Helpers.SetThreadExecutionState(
+                Win32Helpers.ExecutionState.ES_CONTINUOUS |
+                Win32Helpers.ExecutionState.ES_DISPLAY_REQUIRED |
+                Win32Helpers.ExecutionState.ES_SYSTEM_REQUIRED);
             Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
             _mouseHook?.Install();
             _cursor.Hide();
