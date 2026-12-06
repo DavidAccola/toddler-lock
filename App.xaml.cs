@@ -35,6 +35,11 @@ public partial class App : Application
 
         _sysGuard.Initialize();
 
+        // If a previous run crashed while locked, the cursor bitmap may still be
+        // blank (SetSystemCursor doesn't auto-restore on hard kill). Calling
+        // SPI_SETCURSORS at startup always restores the user's cursor scheme safely.
+        _cursor.Show();
+
         _keyHook.UnlockChordChanged    += _gesture.OnChordChanged;
         _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
 
