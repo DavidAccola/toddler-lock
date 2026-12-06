@@ -67,10 +67,25 @@ ToddlerLock checks for updates on each launch (2-second timeout, silent on failu
 | 🔒 Gold lock | Locked |
 | 🔓 Gray lock | Unlocked |
 
-Right-click the tray icon for options:
+**Left-click** the tray icon → opens Preferences.
+
+**Right-click** for quick actions:
 - Lock / Unlock
-- Start with Windows (checkable)
+- Preferences…
 - Exit
+
+---
+
+## Preferences
+
+Left-click the tray icon to open Preferences:
+
+- **Hotkey** — modifier keys (Ctrl/Shift/Alt) + trigger key. Click the trigger key box and press any key to record.
+- **Lock hold** — how long to hold the chord to lock (default 1s)
+- **Unlock hold** — how long to hold the chord to unlock (default 2s)
+- **Start with Windows** — launch ToddlerLock automatically on login
+
+Settings are saved to `%AppData%\ToddlerLock\settings.json`.
 
 ---
 
