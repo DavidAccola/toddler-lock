@@ -3,18 +3,23 @@ using System.Diagnostics;
 namespace ToddlerLock;
 
 /// <summary>
-/// WH_MOUSE_LL hook that swallows all mouse buttons and scroll wheel while locked.
-/// Left, right, middle clicks and scroll are all eaten so the toddler cannot
+/// WH_MOUSE_LL hook that swallows all mouse input while locked.
+///
+/// Movement suppression: WM_MOUSEMOVE is eaten in the hook callback. This is
+/// the only reliable way to prevent cursor movement — ClipCursor can be
+/// overridden by other processes (shell, WPF, accessibility tools). Eating
+/// WM_MOUSEMOVE in the low-level hook intercepts the event before Windows
+/// processes it, so the cursor physically cannot move.
+///
+/// All buttons and scroll wheel are also suppressed so the toddler cannot
 /// click pause, seek, or interact with anything on screen.
-/// Mouse movement is intentionally NOT blocked — the cursor still moves, which
-/// is harmless and makes the hook simpler/faster.
 /// </summary>
 internal sealed class LowLevelMouseHook : IDisposable
 {
     private static readonly Win32Helpers.HookProc _proc = HookCallback;
     private static nint _hookHandle = nint.Zero;
 
-    // WM_ constants for mouse messages
+    private const nint WM_MOUSEMOVE   = 0x0200;
     private const nint WM_LBUTTONDOWN = 0x0201;
     private const nint WM_LBUTTONUP   = 0x0202;
     private const nint WM_RBUTTONDOWN = 0x0204;
@@ -24,6 +29,7 @@ internal sealed class LowLevelMouseHook : IDisposable
     private const nint WM_MOUSEWHEEL  = 0x020A;
     private const nint WM_XBUTTONDOWN = 0x020B;
     private const nint WM_XBUTTONUP   = 0x020C;
+    private const nint WM_MOUSEHWHEEL = 0x020E; // horizontal scroll
 
     public void Install()
     {
@@ -51,16 +57,7 @@ internal sealed class LowLevelMouseHook : IDisposable
         if (nCode < 0)
             return Win32Helpers.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
 
-        // Swallow all button and scroll events — pass only mouse movement
-        if (wParam == WM_LBUTTONDOWN || wParam == WM_LBUTTONUP   ||
-            wParam == WM_RBUTTONDOWN || wParam == WM_RBUTTONUP   ||
-            wParam == WM_MBUTTONDOWN || wParam == WM_MBUTTONUP   ||
-            wParam == WM_MOUSEWHEEL  ||
-            wParam == WM_XBUTTONDOWN || wParam == WM_XBUTTONUP)
-        {
-            return 1; // suppress
-        }
-
-        return Win32Helpers.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+        // Swallow all mouse input — movement, clicks, and scroll
+        return 1;
     }
 }
