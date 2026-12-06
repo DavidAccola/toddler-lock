@@ -17,7 +17,7 @@
     <AssemblyTitle>ToddlerLock</AssemblyTitle>
     <Product>ToddlerLock</Product>
     <Description>Invisible keyboard/mouse locker for toddlers</Description>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
   </PropertyGroup>
 
   <ItemGroup>

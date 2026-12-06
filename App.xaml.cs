@@ -8,17 +8,18 @@ namespace ToddlerLock;
 /// <summary>
 /// ToddlerLock — invisible input blocker.
 ///
+/// Cursor strategy: park at (-32000,-32000) and confine with ClipCursor.
+/// That point is off every monitor in any realistic layout, so the cursor is
+/// invisible and hover effects never fire — no SetSystemCursor trickery needed.
+/// ClipCursor is automatically released by Windows on process exit, so cursor
+/// movement returns to normal immediately if the app dies.
+///
 /// Crash/kill recovery path:
 ///   1. Disk backup written before each registry change.
 ///   2. CtrlAltDeleteDetected → restore synchronously from hook thread.
 ///   3. SessionLock → restore (screen is now secured).
 ///   4. SessionUnlock → re-apply if still locked.
 ///   5. Next launch → restore from disk backup if previous run was hard-killed.
-///
-/// Cursor hiding uses SetSystemCursor (not ShowCursor). ShowCursor is ineffective
-/// when we have no window — the foreground app resets the cursor image on every
-/// mouse move. SetSystemCursor replaces the bitmap system-wide; SPI_SETCURSORS
-/// restores it and is always safe even after a hard kill.
 /// </summary>
 public partial class App : Application
 {
@@ -28,7 +29,6 @@ public partial class App : Application
     private SystemGuard?          _sysGuard;
     private HotkeyBlocker?        _hotkeyBlocker;
     private UnlockGesture?        _gesture;
-    private readonly CursorHider  _cursor = new();
 
     private bool _locked;
     private bool _shutdownCalled;
@@ -99,7 +99,6 @@ public partial class App : Application
         _keyHook?.Uninstall();
         _tray?.Dispose();
         _hotkeyBlocker?.Dispose();
-        _cursor.Dispose();
         _sysGuard?.Dispose();
         base.OnExit(e);
     }
@@ -129,7 +128,6 @@ public partial class App : Application
 
         Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
 
-        _cursor.Hide();
         ConfineCursor();
         _mouseHook!.Install();
 
@@ -145,7 +143,6 @@ public partial class App : Application
         LowLevelKeyboardHook.IsLocked = false;
 
         _mouseHook!.Uninstall();
-        _cursor.Show();
         ReleaseCursor();
 
         _hotkeyBlocker!.Unregister();
@@ -164,13 +161,12 @@ public partial class App : Application
     /// <summary>
     /// Called synchronously from the hook thread — do NOT use Dispatcher.BeginInvoke
     /// for the restore path. The security screen may kill our message pump before it runs.
-    /// CursorHider.Show() calls SystemParametersInfo(SPI_SETCURSORS) which is thread-safe.
+    /// ReleaseCursor calls ClipCursor(null) which is thread-safe.
     /// </summary>
     private void OnCtrlAltDeleteDetected()
     {
         LowLevelKeyboardHook.IsLocked = false;
         try { _mouseHook?.Uninstall();      } catch { }
-        try { _cursor.Show();               } catch { }
         try { ReleaseCursor();              } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
@@ -185,7 +181,6 @@ public partial class App : Application
             _sysGuard?.Apply();
             _hotkeyBlocker?.Register();
             Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
-            _cursor.Hide();
             ConfineCursor();
             _mouseHook?.Install();
         });
@@ -194,14 +189,16 @@ public partial class App : Application
     // ── Cursor confinement ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Move cursor off-screen and lock it to a 1×1 rect there.
-    /// ClipCursor is automatically released by Windows when our process exits —
-    /// no crash recovery needed. The cursor returns to free movement immediately
-    /// if the app dies.
+    /// Park cursor at (-32000,-32000) — off every monitor in any realistic
+    /// multi-monitor layout — and lock it there. The cursor is invisible and
+    /// hover effects never fire because the mouse is never over live UI.
+    ///
+    /// ClipCursor is per-process and automatically released by Windows on
+    /// process exit. No crash recovery needed; cursor freedom is restored
+    /// the moment the process dies.
     /// </summary>
     private static void ConfineCursor()
     {
-        // Park cursor off the top-left of the virtual screen (always off-screen)
         Win32Helpers.SetCursorPos(-32000, -32000);
         var r = new Win32Helpers.RECT { Left = -32000, Top = -32000, Right = -31999, Bottom = -31999 };
         Win32Helpers.ClipCursor(ref r);
@@ -223,7 +220,6 @@ public partial class App : Application
         try { _keyHook?.Uninstall();         } catch { }
         try { _mouseHook?.Uninstall();       } catch { }
         try { _hotkeyBlocker?.Unregister();  } catch { }
-        try { _cursor.Show();                } catch { }
         try { ReleaseCursor();               } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
