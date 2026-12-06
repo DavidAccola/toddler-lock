@@ -8,7 +8,9 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         ResizeMode="NoResize"
-        Width="260" Height="44">
+        SizeToContent="Width"
+        MaxWidth="420"
+        Height="44">
 
     <!--
         Spotlight-style toast:

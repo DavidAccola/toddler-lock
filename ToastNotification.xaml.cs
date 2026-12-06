@@ -72,12 +72,16 @@ public partial class ToastNotification : Window
         toast.Opacity = 0;
         _current = toast;
 
-        // Position on the screen the main window is currently on
+        // Position on the screen the main window is currently on.
+        // Show() first so WPF measures the content width (SizeToContent="Width"),
+        // then reposition flush to the right edge.
         (double top, double right) = GetMainWindowScreenTopRight();
-        toast.Top  = top  + 16;
-        toast.Left = right - toast.Width;
-
+        toast.Top  = top + 16;
+        toast.Left = right - 400; // temporary — corrected after layout below
         toast.Show();
+
+        // After layout the actual Width is known — snap flush to screen edge
+        toast.Left = right - toast.ActualWidth;
 
         // Fade in: 200ms QuadraticEase EaseOut (matches Spotlight exactly)
         var fadeIn = new DoubleAnimation(0, 1,
