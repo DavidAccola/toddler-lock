@@ -86,6 +86,9 @@ internal static class Win32Helpers
     [DllImport("user32.dll")]
     public static extern int ShowCursor(bool bShow);
 
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
+
     // ── Window handle ─────────────────────────────────────────────────────────
 
     [DllImport("user32.dll")]

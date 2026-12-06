@@ -130,6 +130,7 @@ public partial class App : Application
         Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
 
         _cursor.Hide();
+        ConfineCursor();
         _mouseHook!.Install();
 
         _tray!.SetLocked(true);
@@ -145,6 +146,7 @@ public partial class App : Application
 
         _mouseHook!.Uninstall();
         _cursor.Show();
+        ReleaseCursor();
 
         _hotkeyBlocker!.Unregister();
 
@@ -169,6 +171,7 @@ public partial class App : Application
         LowLevelKeyboardHook.IsLocked = false;
         try { _mouseHook?.Uninstall();      } catch { }
         try { _cursor.Show();               } catch { }
+        try { ReleaseCursor();              } catch { }
         try { _hotkeyBlocker?.Unregister(); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
@@ -183,8 +186,30 @@ public partial class App : Application
             _hotkeyBlocker?.Register();
             Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_LOCK);
             _cursor.Hide();
+            ConfineCursor();
             _mouseHook?.Install();
         });
+    }
+
+    // ── Cursor confinement ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Move cursor off-screen and lock it to a 1×1 rect there.
+    /// ClipCursor is automatically released by Windows when our process exits —
+    /// no crash recovery needed. The cursor returns to free movement immediately
+    /// if the app dies.
+    /// </summary>
+    private static void ConfineCursor()
+    {
+        // Park cursor off the top-left of the virtual screen (always off-screen)
+        Win32Helpers.SetCursorPos(-32000, -32000);
+        var r = new Win32Helpers.RECT { Left = -32000, Top = -32000, Right = -31999, Bottom = -31999 };
+        Win32Helpers.ClipCursor(ref r);
+    }
+
+    private static void ReleaseCursor()
+    {
+        Win32Helpers.ClipCursor(nint.Zero);
     }
 
     // ── Emergency cleanup (crash path) ───────────────────────────────────────
@@ -199,6 +224,7 @@ public partial class App : Application
         try { _mouseHook?.Uninstall();       } catch { }
         try { _hotkeyBlocker?.Unregister();  } catch { }
         try { _cursor.Show();                } catch { }
+        try { ReleaseCursor();               } catch { }
         try { Win32Helpers.SetThreadExecutionState(Win32Helpers.ExecutionState.ES_CONTINUOUS); } catch { }
         try { Win32Helpers.LockSetForegroundWindow(Win32Helpers.LSFW_UNLOCK); } catch { }
         try { _sysGuard?.Restore();          } catch { }
