@@ -25,8 +25,14 @@ internal sealed class LowLevelKeyboardHook : IDisposable
     private static bool _unlockCtrl;
     private static bool _unlockShift;
     private static bool _unlockAlt;
-    private static bool _unlockO;
+    private static bool _unlockTrigger;
     private static bool _lastChordState;
+
+    // Chord configuration — updated from AppSettings via App.cs
+    public static bool ChordRequiresCtrl  = true;
+    public static bool ChordRequiresShift = true;
+    public static bool ChordRequiresAlt   = true;
+    public static int  ChordTriggerVk     = 0x4F; // 'O' default
 
     // Ctrl+Alt+Delete detection: track when Ctrl and Alt were last pressed.
     // GetAsyncKeyState is unreliable when we're suppressing keys.
@@ -111,10 +117,10 @@ internal sealed class LowLevelKeyboardHook : IDisposable
         bool isDown = wParam == Win32Helpers.WM_KEYDOWN || wParam == Win32Helpers.WM_SYSKEYDOWN;
 
         // Track chord modifiers — always, regardless of lock state
-        if      (vkCode == 0xA2 || vkCode == 0xA3) _unlockCtrl  = isDown; // Ctrl
-        else if (vkCode == 0xA0 || vkCode == 0xA1) _unlockShift = isDown; // Shift
-        else if (vkCode == 0xA4 || vkCode == 0xA5) _unlockAlt   = isDown; // Alt
-        else if (vkCode == 0x4F)                   _unlockO     = isDown; // O
+        if      (vkCode == 0xA2 || vkCode == 0xA3) _unlockCtrl    = isDown; // Ctrl
+        else if (vkCode == 0xA0 || vkCode == 0xA1) _unlockShift   = isDown; // Shift
+        else if (vkCode == 0xA4 || vkCode == 0xA5) _unlockAlt     = isDown; // Alt
+        else if (vkCode == ChordTriggerVk)          _unlockTrigger = isDown; // configurable trigger key
 
         // Also record timestamps for Ctrl and Alt — used for Ctrl+Alt+Delete detection.
         // We block these keys so GetAsyncKeyState returns 0 for them; timestamps
@@ -140,7 +146,10 @@ internal sealed class LowLevelKeyboardHook : IDisposable
             }
         }
 
-        bool chordNow = _unlockCtrl && _unlockShift && _unlockAlt && _unlockO;
+        bool chordNow = (!ChordRequiresCtrl  || _unlockCtrl)
+                     && (!ChordRequiresShift || _unlockShift)
+                     && (!ChordRequiresAlt   || _unlockAlt)
+                     && _unlockTrigger;
         if (chordNow != _lastChordState)
         {
             _lastChordState = chordNow;

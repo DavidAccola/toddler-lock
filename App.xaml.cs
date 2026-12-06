@@ -14,6 +14,7 @@ public partial class App : Application
     private HotkeyBlocker?        _hotkeyBlocker;
     private UnlockGesture?        _gesture;
     private readonly CursorHider  _cursor = new();
+    private AppSettings           _settings = AppSettings.Load();
 
     private bool _locked;
     private bool _shutdownCalled;
@@ -31,14 +32,17 @@ public partial class App : Application
         _mouseHook     = new LowLevelMouseHook();
         _sysGuard      = new SystemGuard();
         _hotkeyBlocker = new HotkeyBlocker();
-        _gesture       = new UnlockGesture(() => _locked ? 2.0 : 1.0);
+        // Gesture durations come from settings
+        _gesture       = new UnlockGesture(() => _locked ? _settings.UnlockHoldSeconds
+                                                         : _settings.LockHoldSeconds);
 
         _sysGuard.Initialize();
 
-        // If a previous run crashed while locked, the cursor bitmap may still be
-        // blank (SetSystemCursor doesn't auto-restore on hard kill). Calling
-        // SPI_SETCURSORS at startup always restores the user's cursor scheme safely.
+        // Restore cursor in case previous run crashed while locked
         _cursor.Show();
+
+        // Apply settings to hook
+        ApplySettingsToHook();
 
         _keyHook.UnlockChordChanged    += _gesture.OnChordChanged;
         _keyHook.CtrlAltDeleteDetected += OnCtrlAltDeleteDetected;
@@ -47,9 +51,10 @@ public partial class App : Application
             Dispatcher.BeginInvoke(() => ChordProgressOverlay.Update(progress, _locked));
         _gesture.GestureCompleted += () => Dispatcher.BeginInvoke(Toggle);
 
-        _tray.LockRequested   += (_, _) => Dispatcher.BeginInvoke(Lock);
-        _tray.UnlockRequested += (_, _) => Dispatcher.BeginInvoke(Unlock);
-        _tray.ExitRequested   += (_, _) => Dispatcher.BeginInvoke(() =>
+        _tray.LockRequested        += (_, _) => Dispatcher.BeginInvoke(Lock);
+        _tray.UnlockRequested      += (_, _) => Dispatcher.BeginInvoke(Unlock);
+        _tray.PreferencesRequested += (_, _) => Dispatcher.BeginInvoke(OpenPreferences);
+        _tray.ExitRequested        += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             if (_locked) Unlock();
             Shutdown();
@@ -59,6 +64,42 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Dispatcher.InvokeAsync(RunStartupAsync);
+    }
+
+    private void ApplySettingsToHook()
+    {
+        LowLevelKeyboardHook.ChordRequiresCtrl  = _settings.ChordCtrl;
+        LowLevelKeyboardHook.ChordRequiresShift = _settings.ChordShift;
+        LowLevelKeyboardHook.ChordRequiresAlt   = _settings.ChordAlt;
+        LowLevelKeyboardHook.ChordTriggerVk     = _settings.ChordKey;
+    }
+
+    private void OpenPreferences()
+    {
+        // Re-load settings in case they changed on disk, then show window
+        _settings = AppSettings.Load();
+        ApplySettingsToHook();
+        PreferencesWindow.ShowSingleton(_settings);
+
+        // When the window closes, re-apply any changes made
+        // (settings are saved immediately on each change, so just re-read hook config)
+        // We use a timer to poll — the window fires no close event we can hook easily from here
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        timer.Tick += (_, _) =>
+        {
+            // Re-apply settings to hook continuously while prefs is open
+            ApplySettingsToHook();
+            if (_gesture != null)
+                _gesture = new UnlockGesture(() => _locked ? _settings.UnlockHoldSeconds
+                                                           : _settings.LockHoldSeconds);
+        };
+        timer.Start();
+        // Stop polling 2 seconds after preferences closes (simple cleanup)
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(30_000); // max 30s
+            timer.Stop();
+        });
     }
 
     private async System.Threading.Tasks.Task RunStartupAsync()
@@ -80,7 +121,6 @@ public partial class App : Application
         }
         catch { }
 
-        // Start unlocked — parent locks manually when needed
         ToastNotification.Show("🔓 ToddlerLock ready — hold Ctrl+Shift+Alt+O to lock", holdMs: 4000);
     }
 

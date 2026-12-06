@@ -6,11 +6,10 @@ using System.Windows.Forms;
 namespace ToddlerLock;
 
 /// <summary>
-/// System tray icon. Loads icons from embedded assembly resources
-/// (same pattern as Spotlight and ToddlerType).
-///
-/// SetForegroundWindow fix: WinForms context menus don't dismiss on click-outside
-/// unless the app has foreground focus when the menu opens.
+/// System tray icon.
+///   • Left-click  → opens Preferences window (Spotlight pattern)
+///   • Right-click → context menu: Lock/Unlock | Preferences… | Exit
+/// Start with Windows moved to Preferences window.
 /// </summary>
 internal sealed class TrayIconService : IDisposable
 {
@@ -27,12 +26,14 @@ internal sealed class TrayIconService : IDisposable
     public event EventHandler? LockRequested;
     public event EventHandler? UnlockRequested;
     public event EventHandler? ExitRequested;
+    public event EventHandler? PreferencesRequested;
 
     public TrayIconService()
     {
         _iconLocked   = LoadIcon("ToddlerLock.app.ico");
         _iconUnlocked = LoadIcon("ToddlerLock.app-unlocked.ico");
 
+        // ── Right-click context menu ──────────────────────────────────────────
         _lockItem = new ToolStripMenuItem("🔒  Lock now");
         _lockItem.Font = new Font(_lockItem.Font, System.Drawing.FontStyle.Bold);
         _lockItem.Click += (_, _) =>
@@ -41,12 +42,8 @@ internal sealed class TrayIconService : IDisposable
             else         LockRequested?.Invoke(this, EventArgs.Empty);
         };
 
-        var startupItem = new ToolStripMenuItem("Start with Windows")
-        {
-            CheckOnClick = true,
-            Checked      = StartupManager.IsEnabled(),
-        };
-        startupItem.Click += (_, _) => StartupManager.SetEnabled(startupItem.Checked);
+        var prefsItem = new ToolStripMenuItem("Preferences…");
+        prefsItem.Click += (_, _) => PreferencesRequested?.Invoke(this, EventArgs.Empty);
 
         var exitItem = new ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
@@ -54,7 +51,7 @@ internal sealed class TrayIconService : IDisposable
         var menu = new ContextMenuStrip();
         menu.Items.Add(_lockItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(startupItem);
+        menu.Items.Add(prefsItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -72,14 +69,14 @@ internal sealed class TrayIconService : IDisposable
             Visible          = true,
         };
 
-        _notifyIcon.DoubleClick += (_, _) =>
+        // Left-click → Preferences (Spotlight pattern)
+        _notifyIcon.Click += (_, e) =>
         {
-            if (_locked) UnlockRequested?.Invoke(this, EventArgs.Empty);
-            else         LockRequested?.Invoke(this, EventArgs.Empty);
+            if (e is MouseEventArgs me && me.Button == MouseButtons.Left)
+                PreferencesRequested?.Invoke(this, EventArgs.Empty);
         };
     }
 
-    /// <summary>Update icon, tooltip, and menu text to reflect current lock state.</summary>
     public void SetLocked(bool locked)
     {
         _locked = locked;
@@ -95,17 +92,10 @@ internal sealed class TrayIconService : IDisposable
         _notifyIcon.Visible = false;
         _notifyIcon.ContextMenuStrip?.Dispose();
         _notifyIcon.Dispose();
-        // Icons loaded from streams are owned by us — dispose them
         _iconLocked.Dispose();
         _iconUnlocked.Dispose();
     }
 
-    // ── Icon loading (Spotlight pattern) ─────────────────────────────────────
-
-    /// <summary>
-    /// Load an icon from an embedded assembly resource by its LogicalName.
-    /// Falls back to SystemIcons.Application if the resource is not found.
-    /// </summary>
     private static Icon LoadIcon(string resourceName)
     {
         try
