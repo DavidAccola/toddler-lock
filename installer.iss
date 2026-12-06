@@ -1,5 +1,5 @@
 #define MyAppName      "ToddlerLock"
-#define MyAppVersion   "1.0.9"
+#define MyAppVersion   "1.0.10"
 #define MyAppPublisher "David Accola"
 #define MyAppURL       "https://github.com/DavidAccola/toddler-lock"
 #define MyAppExeName   "ToddlerLock.exe"
